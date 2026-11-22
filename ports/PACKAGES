@@ -13,7 +13,7 @@ tetris|games|1.0|6K|Classic Tetris in pure bash|games-tetris-1.0.zip|none
 qnx-doom|games|1.1.2|31M|Doom on Passport via X11 — Freedoom bundled, requires XSDL|games-qnx-doom-1.1.2.zip|none
 qnxdesktop|web|1.0|753K|Windows 98 style desktop with file explorer and AI chat|web-qnxdesktop-1.0.zip|none
 voiceagent|web|1.0|23K|AI voice assistant with OpenAI GPT-4o and Whisper|web-voiceagent-1.0.zip|none
-tmux|sys|3.3a|2.5M|Terminal multiplexer|sys-tmux-3.3a.zip|none
+tmux|sys|3.3a.3|2.5M|tmux 3.3a QNX: qnx terminfo, TMUX_TMPDIR under BerryCore, no history-size|sys-tmux-3.3a.zip|none
 term49-web|web|1.0|54K|Browser terminal over WebSocket (port 7681)|web-term49-web-1.0.zip|none
 bb-tools|web|1.0|44K|BerryCore web tools dashboard (port 8765)|web-bb-tools-1.0.zip|none
 bb-games|games|1.0|110K|BerryCore Games menu — HTML games on port 8766|games-bb-games-1.0.zip|none
@@ -24,7 +24,7 @@ content-shell-term49|web|1.0|62M|DEPRECATED — aliases to berry-browser|web-con
 berry-browser|web|1.0.27|111M|CLI browser via content_shell|web-berry-browser-1.0.27.zip|none
 berry-remote|web|1.0|80K|Berry Browser Chromium viewer on :8080|web-berry-remote-1.0.zip|none
 berryremote|web|1.0|80K|Alias for berry-remote (:8080)|web-berry-remote-1.0.zip|berry-remote
-node-term49|lang|22.0.0|18M|Node.js v22 for Term49/QNX|lang-node-term49-22.0.0.zip|none
+node-term49|lang|22.0.1|18M|Node.js v22 for Term49/QNX — --no-maglev default, npm 10.5.1|lang-node-term49-22.0.1.zip|none
 android-apps|util|1.0|89M|Curated Android APKs for sideloading|util-android-apps-1.0.zip|none
 wifi-chat|util|1.0.0|12K|P2P chat over WiFi|util-wifi-chat-1.0.0.zip|none
 berrybot|util|1.0.0|600K|Command-line teaching assistant|util-berrybot-1.0.0.zip|none

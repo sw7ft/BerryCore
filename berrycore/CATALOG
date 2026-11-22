@@ -78,7 +78,7 @@ chafa|media|Terminal image viewer (JPEG/PNG/GIF)
 chafa-show|media|Easy terminal photo viewer
 cron-start|sys|Start dcron scheduler daemon
 cron-stop|sys|Stop dcron scheduler daemon
-tmux|sys|Terminal multiplexer v2.0 (upgrade to 3.3a via qpkg install tmux)
+tmux|sys|Terminal multiplexer 3.3a.3 — QNX qnx terminfo, berrycore-qnx.conf (qpkg install tmux)
 htop|sys|Interactive process viewer
 lsof|sys|List open files
 file|sys|Determine file type

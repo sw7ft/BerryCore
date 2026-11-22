@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **tmux 3.3a** — bundled **`share/tmux/berrycore-qnx.conf`** (lower history, ) for multi-window lag on QNX.
+
+
+## [0.90.2] - 2026-11-20
+
+### Changed
+
+- **node-term49 22.0.1** — default wrapper uses **`--no-maglev`** instead of **`--jitless`**: npm and heavy `require()` without SIGBUS; ~40% faster hot loops on Passport vs jitless. Port zip: `lang-node-term49-22.0.1.zip`.
+- **berry-remote** — launch Node with **`--no-maglev`**.
+
+### Notes for upgrade
+
+```bash
+qpkg update          # or install.sh --upgrade when v0.90.2 is published
+qpkg install node-term49 -y   # picks lang-node-term49-22.0.1.zip from catalog
+```
+
+
 ---
 
 ## [dropbear-2026.91.1] - 2026-09-02
@@ -701,4 +721,10 @@ See [PRIORITY_PACKAGES.md](master-context/PRIORITY_PACKAGES.md) for planned addi
 - pkg-config - Build system essential
 - sed/gawk - Text processing (if missing)
 - Python 3 improvements (if applicable)
+
+
+## [0.90.3] - 2026-11-22
+
+### Fixed
+- **tmux 3.3a.3** (`sys-tmux-3.3a.zip`): QNX `default-terminal qnx`, stable `TMUX_TMPDIR`, drop invalid `history-size`, lighter multi-window defaults (verified 3F7B).
 
