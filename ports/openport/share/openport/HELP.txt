@@ -1,20 +1,42 @@
-OpenPort 1.0.0 — OBD diagnostic CLI for OpenPort 2.0 USB cable
+OpenPort 1.2.0 - read-only OBD diagnostics over a Tactrix OpenPort 2.0 USB cable
 
 Install:  qpkg install openport
 Binary:   /accounts/1000/shared/misc/bin/openport
-Docs:     share/doc/openport/MANUAL.md
+Manual:   share/doc/openport/MANUAL.md
 
 USB serial (try both):
-  /dev/serusb1   (Passport — usually command port)
+  /dev/serusb1   (Passport, usually the command port)
   /dev/serusb2
 
-Quick test:
+No vehicle needed:
+  openport ports
   openport identify
-  openport -p /dev/serusb1 voltage
 
-Vehicle CAN default: 500000 baud, PCM TX 7E0 / RX 7E8
+Key ON, OBD plugged in. Start with doctor:
+  openport doctor            checks cable, power, bus, OBD-II, UDS; gives a verdict
+  openport obd --all         responders, VIN, every supported value, codes
+  openport dtc --all         codes from every module (UDS or KWP2000)
+  openport ident             what a module says about itself
+  openport blocks            every data block a module offers
+  openport poll 21 01        repeat a read, mark the bytes that change
+  openport watch             which bus byte is the gear, the brake, a door
+  openport discover          modules that are not in the table
+  openport scan              which FCA module addresses answer
+  openport probe             one module: VIN and versions
+  openport read-did F190     one register
+  openport pins              pin voltages
+  openport log -d 120 -o /accounts/1000/shared/misc/can.log
+  openport catalog -o /accounts/1000/shared/misc/openport-catalog.json
 
 Commands:
-  identify  ports  voltage  probe  scan  log  help
+  identify ports voltage pins log watch doctor obd scan discover probe ident
+  dtc blocks request poll read-did catalog help
 
-Hardware: OpenPort 2.0 (0403:cc4d) via USB OTG. Key ON for vehicle diagnostics.
+Module commands take -t TX -r RX (default 7E0 / 7E8, the engine module).
+
+Global options (before or after the command):
+  -p PORT   -b CAN_BAUD (default 500000)   -T auto|raw|iso   -v   --debug
+
+Defaults: CAN 500000 baud, engine module TX 7E0 / RX 7E8.
+Hardware: OpenPort 2.0 (0403:cc4d) on USB OTG. Take the microSD card out.
+Read only. Nothing is written, unlocked, cleared or flashed.

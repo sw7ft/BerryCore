@@ -6,6 +6,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 volatile sig_atomic_t op_interrupted;
@@ -17,6 +19,18 @@ void op_set_log_level(int verbose, int debug)
 {
 	g_verbose = verbose;
 	g_debug = debug;
+}
+
+long long op_now_ms(void)
+{
+#ifdef CLOCK_MONOTONIC
+	struct timespec ts;
+	if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0)
+		return (long long)ts.tv_sec * 1000LL + ts.tv_nsec / 1000000LL;
+#endif
+	struct timeval tv;
+	gettimeofday(&tv, NULL);
+	return (long long)tv.tv_sec * 1000LL + tv.tv_usec / 1000LL;
 }
 
 static void on_signal(int sig)
@@ -126,7 +140,7 @@ void op_log_info(const char *fmt, ...)
 {
 	va_list ap;
 	va_start(ap, fmt);
-	vlogf(stderr, "→ ", fmt, ap);
+	vlogf(stderr, "> ", fmt, ap);
 	va_end(ap);
 }
 

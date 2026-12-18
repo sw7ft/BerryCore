@@ -1,2 +1,2 @@
-*-passport*.tar.gz
-.build/
+build/
+dist/

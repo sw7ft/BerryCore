@@ -18,15 +18,74 @@ const fca_module_t FCA_MODULES[] = {
 
 const size_t FCA_MODULE_COUNT = sizeof(FCA_MODULES) / sizeof(FCA_MODULES[0]);
 
-int uds_open_link(openport_t *op, uds_link_t *link, uint32_t tx_id, uint32_t rx_id,
-		  unsigned baud)
+#define CAN_PAD_BYTE  0x00
+
+const char *uds_tp_name(uds_tp_t tp)
 {
+	switch (tp) {
+	case UDS_TP_RAW: return "raw";
+	case UDS_TP_ISO: return "iso";
+	default:         return "auto";
+	}
+}
+
+static int rx_match(const uds_link_t *link, uint32_t rid)
+{
+	if (link->functional)
+		return (rid & 0x7f8) == 0x7e8;
+	return rid == link->rx_id;
+}
+
+int uds_open_link(openport_t *op, uds_link_t *link, uint32_t tx_id, uint32_t rx_id,
+		  unsigned baud, uds_tp_t tp)
+{
+	int rc;
+
+	memset(link, 0, sizeof(*link));
 	link->tx_id = tx_id;
 	link->rx_id = rx_id;
-	op_queue_clear(op);
-	if (op_connect(op, OP_CH_ISO15765, OP_FLAG_CAN_ID_BOTH, baud) != 0)
-		return -1;
-	return op_setup_flow_filter(op, tx_id, rx_id);
+	link->functional = (tx_id == UDS_FUNCTIONAL_ID);
+	link->tp = tp;
+	link->baud = baud;
+
+	if (tp == UDS_TP_ISO) {
+		rc = op_connect(op, OP_CH_ISO15765, OP_FLAG_CAN_ID_BOTH, baud);
+		if (rc != OP_OK)
+			return rc;
+		if (link->functional) {
+			/* One flow-control filter per possible responder. */
+			int good = 0;
+			for (uint32_t i = 0; i < 8; i++) {
+				if (op_setup_flow_filter(op, 0x7e0 + i, 0x7e8 + i) == OP_OK)
+					good++;
+			}
+			rc = good ? OP_OK : OP_DENIED;
+		} else {
+			rc = op_setup_flow_filter(op, tx_id, rx_id);
+		}
+		if (rc != OP_OK) {
+			op_log_verbose("Flow filter failed for TX %03X / RX %03X", tx_id, rx_id);
+			op_disconnect(op);
+		}
+		return rc;
+	}
+
+	rc = op_connect(op, OP_CH_CAN, OP_FLAG_CAN_ID_BOTH, baud);
+	if (rc != OP_OK)
+		return rc;
+	if (link->functional)
+		rc = op_setup_pass_id(op, 0x7f8, 0x7e8);
+	else
+		rc = op_setup_pass_id(op, 0x1fffffff, rx_id);
+	if (rc != OP_OK) {
+		op_log_verbose("Id filter failed for RX %03X, trying pass-all", rx_id);
+		rc = op_setup_pass_all(op);
+	}
+	if (rc != OP_OK) {
+		op_log_verbose("Pass filter also failed");
+		op_disconnect(op);
+	}
+	return rc;
 }
 
 void uds_close_link(openport_t *op)
@@ -34,119 +93,189 @@ void uds_close_link(openport_t *op)
 	op_disconnect(op);
 }
 
-static int build_iso_frame(uint32_t tx_id, const uint8_t *payload, size_t plen,
-			   uint8_t *out, size_t outsz, size_t *outlen)
+static int raw_send_frame(openport_t *op, uint32_t id, const uint8_t *bytes, size_t n)
 {
-	if (plen > 4095 || plen + 5 > outsz)
-		return -1;
-	uint8_t idb[4];
-	op_id_to_bytes(tx_id, idb);
-	out[0] = idb[0];
-	out[1] = idb[1];
-	out[2] = idb[2];
-	out[3] = idb[3];
-	out[4] = (uint8_t)plen;
-	memcpy(out + 5, payload, plen);
-	*outlen = plen + 5;
-	return 0;
+	uint8_t frame[12];
+	op_id_to_bytes(id, frame);
+	memset(frame + 4, CAN_PAD_BYTE, 8);
+	memcpy(frame + 4, bytes, n > 8 ? 8 : n);
+	return op_transmit(op, frame, sizeof(frame), 0, 100000);
 }
 
-static int uds_collect_response(openport_t *op, const uds_link_t *link, int timeout_ms,
-				uds_resp_t *resp)
+int uds_send(openport_t *op, const uds_link_t *link, const uint8_t *payload, size_t len)
 {
-	uint8_t parts[4096];
-	size_t parts_len = 0;
-	size_t expected = 0;
-	int deadline = timeout_ms;
-
-	memset(resp, 0, sizeof(*resp));
-
-	while (deadline > 0 && !op_interrupted) {
-		op_msg_t msgs[16];
-		op_poll(op, deadline > 200 ? 200 : deadline);
-		size_t n = op_queue_pop(op, msgs, 16);
-		for (size_t i = 0; i < n; i++) {
-			if (msgs[i].len < 5)
-				continue;
-			uint32_t rid = op_id_from_bytes(msgs[i].data);
-			if (rid != link->rx_id)
-				continue;
-
-			uint8_t pci = msgs[i].data[4];
-			if ((pci & 0xf0) == 0x00) {
-				size_t uds_len = pci & 0x0f;
-				if (5 + uds_len > msgs[i].len)
-					continue;
-				resp->ok = 1;
-				resp->len = uds_len;
-				memcpy(resp->payload, msgs[i].data + 5, uds_len);
-				return 0;
-			}
-			if ((pci & 0xf0) == 0x10) {
-				expected = ((size_t)(pci & 0x0f) << 8) | msgs[i].data[5];
-				parts_len = 0;
-				if (msgs[i].len > 6) {
-					size_t chunk = msgs[i].len - 6;
-					memcpy(parts, msgs[i].data + 6, chunk);
-					parts_len = chunk;
-				}
-				continue;
-			}
-			if ((pci & 0xf0) == 0x20) {
-				if (msgs[i].len > 5) {
-					size_t chunk = msgs[i].len - 5;
-					if (parts_len + chunk <= sizeof(parts)) {
-						memcpy(parts + parts_len, msgs[i].data + 5, chunk);
-						parts_len += chunk;
-					}
-				}
-				if (expected > 0 && parts_len >= expected) {
-					resp->ok = 1;
-					resp->len = expected;
-					memcpy(resp->payload, parts, expected);
-					return 0;
-				}
-				if (parts_len > 32) {
-					resp->ok = 1;
-					resp->len = parts_len;
-					memcpy(resp->payload, parts, parts_len);
-					return 0;
-				}
-			}
-		}
-		deadline -= 200;
+	if (link->tp == UDS_TP_ISO) {
+		/* The firmware adds the ISO-TP length byte. Data is id + request only. */
+		uint8_t msg[4 + 64];
+		if (len > 64)
+			return -1;
+		op_id_to_bytes(link->tx_id, msg);
+		memcpy(msg + 4, payload, len);
+		op_queue_clear(op);
+		return op_transmit(op, msg, len + 4, OP_TXFLAG_ISO15765_PAD, 1000000);
 	}
 
-	resp->ok = 0;
-	return -1;
-}
-
-int uds_send(openport_t *op, const uds_link_t *link, const uint8_t *payload, size_t len,
-	     int timeout_ms, uds_resp_t *resp)
-{
-	uint8_t frame[4120];
-	size_t flen;
-	if (build_iso_frame(link->tx_id, payload, len, frame, sizeof(frame), &flen) != 0)
+	/* Raw CAN: one single frame, padded to 8 bytes. Requests here are short. */
+	uint8_t sf[8];
+	if (len > 7)
 		return -1;
+	sf[0] = (uint8_t)len;
+	memcpy(sf + 1, payload, len);
 	op_queue_clear(op);
-	if (op_transmit(op, frame, flen, 1000000) != 0)
+	return raw_send_frame(op, link->tx_id, sf, len + 1);
+}
+
+static int iso_recv(openport_t *op, const uds_link_t *link, int timeout_ms, uds_resp_t *resp)
+{
+	long long end = op_now_ms() + timeout_ms;
+
+	for (;;) {
+		op_msg_t m;
+		while (op_queue_pop(op, &m, 1)) {
+			if (op_msg_is_tx(&m) || m.len < 4)
+				continue;
+			uint32_t rid = op_id_from_bytes(m.data) & 0x1fffffff;
+			if (!rx_match(link, rid))
+				continue;
+			if (m.len == 4) {
+				/* First-frame indication: a long answer is on its way. */
+				long long more = op_now_ms() + 2000;
+				if (more > end)
+					end = more;
+				continue;
+			}
+			resp->ok = 1;
+			resp->rx_id = rid;
+			resp->len = m.len - 4;
+			memcpy(resp->payload, m.data + 4, resp->len);
+			return 0;
+		}
+		long long now = op_now_ms();
+		if (now >= end || op_interrupted)
+			return -1;
+		int w = (int)(end - now);
+		op_poll(op, w > 50 ? 50 : w);
+	}
+}
+
+static int raw_recv(openport_t *op, const uds_link_t *link, int timeout_ms, uds_resp_t *resp)
+{
+	long long end = op_now_ms() + timeout_ms;
+	uint32_t lock = 0;      /* id of the ECU whose long answer is being collected */
+	size_t expected = 0;
+	size_t got = 0;
+	unsigned next_sn = 1;
+
+	for (;;) {
+		op_msg_t m;
+		while (op_queue_pop(op, &m, 1)) {
+			if (op_msg_is_tx(&m) || m.len < 5)
+				continue;
+			uint32_t rid = op_id_from_bytes(m.data) & 0x1fffffff;
+			if (!rx_match(link, rid))
+				continue;
+			if (lock && rid != lock)
+				continue;
+
+			const uint8_t *d = m.data + 4;
+			size_t dl = m.len - 4;
+			uint8_t pci = d[0];
+
+			switch (pci >> 4) {
+			case 0: { /* single frame */
+				size_t n = pci & 0x0f;
+				if (n == 0 || n > dl - 1 || expected)
+					break;
+				resp->ok = 1;
+				resp->rx_id = rid;
+				resp->len = n;
+				memcpy(resp->payload, d + 1, n);
+				return 0;
+			}
+			case 1: { /* first frame */
+				if (dl < 2)
+					break;
+				size_t total = ((size_t)(pci & 0x0f) << 8) | d[1];
+				if (total < 8 || total > sizeof(resp->payload))
+					break;
+				expected = total;
+				got = dl - 2;
+				if (got > expected)
+					got = expected;
+				memcpy(resp->payload, d + 2, got);
+				lock = rid;
+				next_sn = 1;
+				/* Flow control: continue, no block limit, no delay. */
+				const uint8_t fc[3] = {0x30, 0x00, 0x00};
+				raw_send_frame(op, link->functional ? rid - 8 : link->tx_id, fc, 3);
+				long long more = op_now_ms() + 1500;
+				if (more > end)
+					end = more;
+				break;
+			}
+			case 2: { /* consecutive frame */
+				if (!expected)
+					break;
+				if ((unsigned)(pci & 0x0f) != (next_sn & 0x0f)) {
+					op_log_verbose("ISO-TP sequence error from %03X", rid);
+					expected = 0;
+					lock = 0;
+					break;
+				}
+				next_sn++;
+				size_t chunk = dl - 1;
+				if (chunk > expected - got)
+					chunk = expected - got;
+				memcpy(resp->payload + got, d + 1, chunk);
+				got += chunk;
+				if (got >= expected) {
+					resp->ok = 1;
+					resp->rx_id = rid;
+					resp->len = expected;
+					return 0;
+				}
+				long long more = op_now_ms() + 1500;
+				if (more > end)
+					end = more;
+				break;
+			}
+			default:
+				break;
+			}
+		}
+		long long now = op_now_ms();
+		if (now >= end || op_interrupted)
+			return -1;
+		int w = (int)(end - now);
+		op_poll(op, w > 50 ? 50 : w);
+	}
+}
+
+int uds_recv(openport_t *op, const uds_link_t *link, int timeout_ms, uds_resp_t *resp)
+{
+	resp->ok = 0;
+	resp->len = 0;
+	resp->rx_id = 0;
+	if (link->tp == UDS_TP_ISO)
+		return iso_recv(op, link, timeout_ms, resp);
+	return raw_recv(op, link, timeout_ms, resp);
+}
+
+int uds_request(openport_t *op, const uds_link_t *link, const uint8_t *payload, size_t len,
+		int timeout_ms, uds_resp_t *resp)
+{
+	if (uds_send(op, link, payload, len) != 0)
 		return -1;
-	return uds_collect_response(op, link, timeout_ms, resp);
-}
-
-int uds_tester_present(openport_t *op, const uds_link_t *link)
-{
-	const uint8_t tp[] = {0x3e, 0x00};
-	uds_resp_t r;
-	if (uds_send(op, link, tp, sizeof(tp), 800, &r) != 0 || !r.ok)
-		return 0;
-	return r.len >= 1 && r.payload[0] == 0x7e;
-}
-
-int uds_read_did(openport_t *op, const uds_link_t *link, uint16_t did, uds_resp_t *resp)
-{
-	uint8_t req[] = {0x22, (uint8_t)(did >> 8), (uint8_t)(did & 0xff)};
-	return uds_send(op, link, req, sizeof(req), 2500, resp);
+	if (uds_recv(op, link, timeout_ms, resp) != 0)
+		return -1;
+	/* 7F <sid> 78: the ECU asks for more time. */
+	for (int i = 0; i < 20; i++) {
+		if (!(resp->len >= 3 && resp->payload[0] == 0x7f && resp->payload[2] == 0x78))
+			break;
+		if (uds_recv(op, link, 5000, resp) != 0)
+			return -1;
+	}
+	return 0;
 }
 
 const char *uds_nrc_label(int nrc)
@@ -156,18 +285,16 @@ const char *uds_nrc_label(int nrc)
 	case 0x11: return "service not supported";
 	case 0x12: return "sub-function not supported";
 	case 0x13: return "incorrect length";
+	case 0x14: return "response too long";
+	case 0x21: return "busy, repeat request";
 	case 0x22: return "conditions not correct";
+	case 0x24: return "request sequence error";
 	case 0x31: return "request out of range";
 	case 0x33: return "security access denied";
+	case 0x35: return "invalid key";
 	case 0x78: return "response pending";
+	case 0x7e: return "sub-function not supported in this session";
+	case 0x7f: return "service not supported in this session";
 	default:   return "unknown NRC";
-	}
-}
-
-void uds_ascii_print(const uint8_t *data, size_t len)
-{
-	for (size_t i = 0; i < len; i++) {
-		char c = (data[i] >= 0x20 && data[i] <= 0x7e) ? (char)data[i] : '.';
-		putchar(c);
 	}
 }

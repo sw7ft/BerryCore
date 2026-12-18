@@ -18,6 +18,7 @@ void op_id_to_bytes(uint32_t id, uint8_t out[4]);
 const char *op_pick_port(const char *user);
 int op_list_ports(void);
 int op_port_accessible(const char *path);
+long long op_now_ms(void);
 void op_log_info(const char *fmt, ...);
 void op_log_verbose(const char *fmt, ...);
 void op_log_warn(const char *fmt, ...);

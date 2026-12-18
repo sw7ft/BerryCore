@@ -48,7 +48,7 @@ claude-code|dev|2.1.91|45M|Claude Code AI agent for BB10 - terminal coding assis
 bcllm|ai|1.2.1|19M|On-device LLM assistant - SmolLM/Gemma/Qwen via llama.cpp (requires wget, ai download model)
 ipfs-gw|util|0.1.0|608K|IPFS gateway client - fetch CIDs via HTTPS gateways (cat, verify; default ipfs.io)
 bdk-cli|crypto|2.0.0|9.1M|BDK Bitcoin wallet CLI - Electrum sync over TLS (testnet only, requires cacert)
-openport|util|1.0.0|19K|OpenPort 2.0 OBD diagnostic CLI - identify, voltage, probe, scan, CAN log (Passport USB)
+openport|util|1.2.0|51K|OpenPort 2.0 OBD diagnostic CLI - doctor, obd, dtc, blocks, watch, scan, CAN log; read-only (Passport USB)
 telnet|net|0.17|39K|Classic netkit telnet client - interactive TELNET to LAN hosts (qpkg install telnet)
 usbdbg|util|1.0.0|9K|Generic USB serial debugger - sniff, probe, send on /dev/serusb* (qpkg install usbdbg)
 sensors|util|1.1|14K|Motion + battery + cpu + thermal — base install

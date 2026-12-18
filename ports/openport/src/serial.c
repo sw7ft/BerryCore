@@ -9,14 +9,21 @@
 
 int serial_open(serial_port_t *sp, const char *path, int baud)
 {
+	sp->termios_skipped = 0;
 	int fd = open(path, O_RDWR | O_NOCTTY);
 	if (fd < 0)
 		return -1;
 
+	/*
+	 * Some QNX USB serial drivers refuse termios calls. The cable's USB
+	 * link does not depend on them, so a refusal is not an error here.
+	 * If the device is not the cable, the firmware query that follows fails.
+	 */
 	struct termios tio;
 	if (tcgetattr(fd, &tio) != 0) {
-		close(fd);
-		return -1;
+		sp->termios_skipped = 1;
+		sp->fd = fd;
+		return 0;
 	}
 
 	cfmakeraw(&tio);
@@ -41,10 +48,8 @@ int serial_open(serial_port_t *sp, const char *path, int baud)
 	cfsetispeed(&tio, speed);
 	cfsetospeed(&tio, speed);
 
-	if (tcsetattr(fd, TCSANOW, &tio) != 0) {
-		close(fd);
-		return -1;
-	}
+	if (tcsetattr(fd, TCSANOW, &tio) != 0)
+		sp->termios_skipped = 1;
 
 	tcflush(fd, TCIOFLUSH);
 	sp->fd = fd;

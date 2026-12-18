@@ -6,6 +6,7 @@
 
 typedef struct {
 	int fd;
+	int termios_skipped;
 } serial_port_t;
 
 int serial_open(serial_port_t *sp, const char *path, int baud);
